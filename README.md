@@ -19,8 +19,52 @@ Le dépôt sert aussi de fil rouge au **cours MLOps** dont le support compilé e
 
 ---
 
+## 🌍 At a glance (English)
+
+A card-fraud detector run as a full MLOps loop: data and models are versioned, a drift report decides
+when to retrain, a new model reaches production only after beating the current one, and production is
+monitored.
+
+```mermaid
+flowchart TB
+    subgraph CT ["① Continuous training: Jenkins"]
+        direction LR
+        V[Data validation] --> DR{"Drift > 30 %?<br/>(Evidently)"}
+        DR -- yes --> T["Train 4 models<br/>RF · XGBoost · LightGBM · CatBoost"]
+        T --> CC{"Challenger beats<br/>champion (PR-AUC)?"}
+        CC -- yes --> ST["Scenario test<br/>≥ 9 / 11 real frauds"]
+    end
+    subgraph CD ["② Delivery and operations"]
+        direction LR
+        R[("MLflow registry<br/>alias champion")] --> D["Deploy pipeline<br/>Docker tag build-commit<br/>kubectl + auto rollback"]
+        D --> K["Kubernetes<br/>FastAPI /predict · Next.js"]
+        K -- /metrics --> P[Prometheus] --> AM["Alertmanager → Slack"]
+    end
+    CT -- "promoted champion" --> CD
+```
+
+| Stage | What the platform does | Where in this repo |
+|---|---|---|
+| **Data** | Datasets and artefacts versioned with DVC (DagsHub remote); an invalid batch stops the pipeline | `data.dvc`, `artifacts.dvc`, `jenkins/validate_data.py` |
+| **Training** | Every run tracked in MLflow (params, metrics, Git and DVC tags); RandomForest, XGBoost, LightGBM and CatBoost compared, selection on PR-AUC | `notebooks/03_fraud_detection_modeling.ipynb`, `jenkins/train_model.py` |
+| **Release** | MLflow registry with a `champion` alias; a challenger is promoted only if it wins **and** passes the scenario test | `jenkins/register_best_model.py`, `test/test_fraud_scenario.py` |
+| **Serving** | FastAPI service, Docker images with immutable tags, Kubernetes deployment with automatic rollback | `backend/`, `k8s/`, `jenkins/Jenkinsfile.deploy.txt` |
+| **Operations** | Prometheus metrics and alert rules, Evidently drift reports, drift-triggered retraining from Jenkins | `k8s/monitoring/`, `jenkins/drift_detection.py`, `jenkins/Jenkinsfile.ml.txt` |
+
+- **Two Jenkins pipelines:** continuous training (validation → drift → training → promotion) and
+  deployment (pull the champion from the registry, build, roll out, roll back on failure).
+- **Quality gates:** blocking data validation, PR-AUC champion / challenger rule, a recall gate on 11
+  real frauds, and unit tests on the API and the pipeline rules.
+- **Observability:** prediction latency histogram, drift metrics pushed to the API, CI results through
+  the Pushgateway, Slack alerts.
+
+`DVC` `DagsHub` `MLflow` `Jenkins` `Docker` `Kubernetes` `Helm` `Prometheus` `Alertmanager` `Evidently` `FastAPI` `Next.js` `LightGBM`
+
+---
+
 ## Sommaire
 
+0. [At a glance (English)](#-at-a-glance-english)
 1. [Architecture](#️-architecture)
 2. [Démarrage rapide](#-démarrage-rapide)
 3. [**Guide complet : installer, configurer, exécuter**](#-guide-complet)
